@@ -1,13 +1,8 @@
-"""Проверка деревьев логических формул и их читаемый вывод.
-
-validate_formula проверяет структуру, словарь, участников и связывание
-переменных. format_formula печатает дерево, но не знает словаря предикатов.
-Обе функции принимают одну формулу, а не весь список formulas.
-Корректность структуры не означает истинность или правильность перевода.
-"""
-
+"""Проверка формулы и вывод с именами участников."""
+import re
 
 _CONNECTIVES = {"and": "∧", "or": "∨", "implies": "→"}
+COUNTS = {"exactly": "=", "at_least": "≥", "at_most": "≤"}
 _QUANTIFIERS = {"forall": "∀", "exists": "∃"}
 
 
@@ -24,23 +19,7 @@ def _check_entities(entities):
         _check_name(name, f"entities[{entity_id!r}]")
 
 
-def _get_predicates(lexicon):
-    if not isinstance(lexicon, dict) or not isinstance(lexicon.get("predicates"), dict):
-        raise ValueError("lexicon: ожидается словарь с разделом predicates.")
-    predicates = lexicon["predicates"]
-    for name, definition in predicates.items():
-        _check_name(name, "Имя предиката в словаре")
-        if not isinstance(definition, dict):
-            raise ValueError(f"Предикат {name}: описание должно быть словарём.")
-        arity = definition.get("arity")
-        # bool является подклассом int в Python, но не числом аргументов.
-        if type(arity) is not int or arity < 0:
-            raise ValueError(f"Предикат {name}: arity должно быть целым неотрицательным числом.")
-    return predicates
-
-
-def _validate_tree(formula, entities, predicates=None):
-    """Без predicates проверяет дерево, но не объявление и арность предикатов."""
+def _validate_tree(formula, entities):
     active = set()
 
     def visit(node, bound, path):
@@ -58,16 +37,6 @@ def _validate_tree(formula, entities, predicates=None):
                     raise ValueError(f"{path}: у pred не указано имя предиката.")
                 name = node[1]
                 _check_name(name, f"{path}[1]: имя предиката")
-                if predicates is not None:
-                    if name not in predicates:
-                        raise ValueError(f"{path}: неизвестный предикат {name}.")
-                    expected = predicates[name]["arity"]
-                    received = len(node) - 2
-                    if received != expected:
-                        raise ValueError(
-                            f"{path}: предикат {name} ожидает аргументов: {expected}; "
-                            f"получено: {received}."
-                        )
                 for index, term in enumerate(node[2:], start=2):
                     term_path = f"{path}[{index}]"
                     if (not isinstance(term, list) or len(term) != 2
@@ -106,28 +75,7 @@ def _validate_tree(formula, entities, predicates=None):
     visit(formula, frozenset(), "formula")
 
 
-def validate_formula(formula, lexicon, entities):
-    """Проверить одну замкнутую формулу; вернуть None или вызвать ValueError.
-
-    lexicon содержит раздел predicates с числом аргументов arity.
-    entities — таблица участников данного примера, например {'e1': 'Анна'}.
-    Не ограничивает число кванторов, имена или число аргументов предикатов.
-    Проверяет базовый формат этих таблиц, но не леммы и смысловые описания.
-    Не изменяет входные данные и не проверяет истинность или эквивалентность.
-    """
-    predicates = _get_predicates(lexicon)
-    _check_entities(entities)
-    _validate_tree(formula, entities, predicates)
-
-
 def format_formula(formula, entities):
-    """Вывести одну формулу символами логики, заменив id участников их именами.
-
-    Проверяет структуру, замкнутость и entities. Без lexicon не может проверить
-    объявление предиката и число его аргументов: для этого сначала вызовите
-    validate_formula. Скобки сохраняют области действия всех операций.
-    Вывод предназначен для чтения, а не для обратного разбора в дерево.
-    """
     _check_entities(entities)
     _validate_tree(formula, entities)
 
@@ -151,3 +99,43 @@ def format_formula(formula, entities):
         return f"{_QUANTIFIERS[operation]}{node[1]} {scope(node[2])}"
 
     return render(formula)
+
+
+TRANSLATION_ARITIES = (1, 2)
+
+
+def check_translation_language(formula):
+    """Допустимое подмножество для корпуса и модели после проверки структуры."""
+    pending = [formula]
+    while pending:
+        node = pending.pop()
+        if node[0] in COUNTS:
+            raise ValueError(f"В переводчике исключён подсчёт объектов ({node[0]})")
+        if node[0] == "pred":
+            if len(node) - 2 not in TRANSLATION_ARITIES:
+                raise ValueError("Для переводчика допустимы только один или два аргумента")
+        else:
+            pending.extend(child for child in node[1:] if isinstance(child, list))
+
+
+def valid_predicate(name, arity):
+    """Формат корпуса. Одна лемма, возможен дефис внутри слова."""
+    return arity in TRANSLATION_ARITIES and bool(re.fullmatch(
+        rf"[A-ZА-ЯЁ][a-zа-яё0-9]*(?:-[a-zа-яё0-9]+)*_{arity}", name))
+
+
+def signature(formula, entities):
+    """Арности выводятся только для одного дерева. Словоформ здесь нет."""
+    _check_entities(entities)
+    _validate_tree(formula, entities)
+    predicates = {}
+    pending = [formula]
+    while pending:
+        node = pending.pop()
+        if node[0] == "pred":
+            name, arity = node[1], len(node) - 2
+            if predicates.setdefault(name, {"arity": arity})["arity"] != arity:
+                raise ValueError(f"Разное число аргументов у {name}")
+        else:
+            pending.extend(child for child in node[1:] if isinstance(child, list))
+    return {"predicates": predicates}

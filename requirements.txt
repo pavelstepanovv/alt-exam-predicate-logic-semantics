@@ -1,5 +1,5 @@
---extra-index-url https://download.pytorch.org/whl/cu128
-torch==2.9.1+cu128
+# pymorphy2 uses pkg_resources from setuptools.
+setuptools>=65.5,<81
 transformers==4.57.6
 peft==0.18.1
 sentencepiece==0.2.2

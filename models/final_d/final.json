@@ -1,0 +1,23 @@
+{
+  "representation": "D-prefix-v1",
+  "modes": [
+    "abstract"
+  ],
+  "output_format": "prefix-v1",
+  "max_input_tokens": 1152,
+  "max_target_tokens": 256,
+  "constrained_decoding": true,
+  "evaluation_seed": 100042,
+  "weights_sha256": "5e493ec7a8ae60986d84deca8273892c683a87420e29325cd091eebe700ba7ce",
+  "files_sha256": {
+    "models/model.json": "9dfe0d3550cc8fe10cb53c7cf7a497b4298d4af24ee6abd7004ed4b23485c153",
+    "models/final_d/adapter_config.json": "10c9321b99a5cc70bf5cd5d7d45e090fe7d5892b4a256c2a334585068522b1b6",
+    "app/abstraction.py": "d595f81e3484cba32a6004355e461ff7a4a0534a77ec12634b3fcac4c3086d5f",
+    "app/logic.py": "00d4e8945a2747dc8ea820f604930b777670621e2c3126d99e83ba1cace41e49",
+    "app/nlp.py": "6ff976c9ce51d181c91388b49b85b07f51852edc60b8d6399645b331c9dc2209",
+    "app/prediction.py": "43dfd2394fb958f7b55f1e9a925b06eaa26a2924fc62bebc630a4d63eb30c0a2",
+    "app/prefix.py": "d4cd50c526a46f1ca722e43d786ada71e50f20917073ac0f7f1fb565e96e93c8",
+    "app/translator.py": "7e3e40f28dfacf1c950591233b79cd160885f29f4a1746dc55c6e7f11b35dfd1",
+    "app/model.py": "823cce82cf6dfcb9c8c2d25fcf9220d18b28b0ba8984700c53075df9c1cde8da"
+  }
+}
