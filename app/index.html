@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Переводчик · Логика предикатов</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;color:#192637;background:#f6f8fa;font:16px/1.5 "Segoe UI",sans-serif}main{max-width:976px;padding:0 28px;margin:auto}.row,.tools{display:flex;align-items:center;gap:14px}
+main{padding-top:38px;padding-bottom:50px}h1{font-size:clamp(25px,4vw,36px);line-height:1.2;letter-spacing:-.9px;margin:0;font-weight:650}h2{font-size:17px;margin:0;font-weight:600}.row,.tools{justify-content:space-between;flex-wrap:wrap}#status{font-size:13px;color:#516471}#status:before{content:"";display:inline-block;width:8px;height:8px;border-radius:100%;margin-right:7px;background:#d5a348}#status.ready:before{background:#188475}section,details{margin-top:20px;background:white;border:1px solid #dfe6ea;border-radius:15px;padding:22px 24px}textarea,button{font:inherit}textarea{width:100%;padding:0;resize:vertical;min-height:65px;font-size:21px;border:0;color:#132338;background:transparent;display:block;margin-bottom:16px}textarea:focus{outline:none}section.editor:focus-within{border-color:#449b91;box-shadow:0 0 0 3px #12645c0c}button{border:none;background:none;cursor:pointer;padding:0;color:#13665c;font-weight:600}button:hover{text-decoration:underline}button:focus-visible,summary:focus-visible{outline:2px solid #109989;outline-offset:4px}button:disabled{opacity:.55;cursor:wait}button.main{padding:10px 20px;background:#116157;color:white;border-radius:9px;font-size:16px}button.main:hover{background:#0b4d45;text-decoration:none}.tools{font-size:14px}label.examples{display:flex;align-items:center;gap:12px;min-width:0;max-width:100%;color:#526976}
+select{font:inherit;font-weight:500;min-width:0;max-width:100%;padding:10px 12px;color:#115e55;background:#f6faf9;border:1px solid #d5e5e2;border-radius:8px;cursor:pointer;text-overflow:ellipsis}
+select:focus-visible{outline:2px solid #109989;outline-offset:2px}
+small{color:#60717e;font-size:14px}.result{border-color:#cfe4df;background:#f0f8f6}.formula{font:25px/1.65 "Cambria Math",Cambria,Georgia,serif;overflow-wrap:anywhere;margin:12px 0;color:#104e48}.formula sub{font-size:64%}.result button{font-size:14px}pre{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.6 Consolas,monospace;color:#1b3d48}.raw{padding-top:14px;border-top:1px solid #cfe4df}#warning,#error{color:#914315;font-size:15px;overflow-wrap:anywhere}#error{margin:10px 0}#error:empty{display:none}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;font-size:15px;margin-top:12px}th,td{border-bottom:1px solid #edf0f3;padding:10px 14px 10px 0}th{font-size:13px;color:#637281;font-weight:500}tr:last-child td{border-bottom:0}td:first-child{color:#617482}summary{cursor:pointer;font-weight:600}details{padding:16px 24px}details pre{margin:13px 0}#symbols{display:flex;gap:7px;flex-wrap:wrap}#symbols span{font-size:14px;background:#edf2f4;border-radius:6px;padding:4px 9px}
+@media(max-width:640px){main{padding-left:14px;padding-right:14px}main{padding-top:24px}section,details{padding:16px}label.examples{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;width:100%}select{width:100%}.main{width:100%}.formula{font-size:21px}textarea{font-size:18px}td{font-size:14px}.row{gap:6px}}
+</style></head>
+<body>
+<main>
+<div class="row"><h1>Перевод в формулу</h1><span id="status" role="status">Загружается модель D</span></div>
+<form id="form"><section class="editor">
+<textarea id="sentence" rows="2" maxlength="1600" lang="ru" aria-label="Русское предложение" placeholder="Введите одно предложение на русском языке" required></textarea>
+<div class="tools">
+<label class="examples">Примеры
+<select id="examples">
+<option value="" disabled hidden>Выбрать пример</option>
+<option value="Анна фотографирует Бориса.">1. Два имени · Кто кого фотографирует</option>
+<option value="Некоторые планеты обитаемы.">2. Существование · Обитаемые планеты</option>
+<option value="Если Анна поёт, то Борис танцует.">3. Условие «если … то» · Пение и танец</option>
+<option value="Все совы охотятся или спят.">4. Дизъюнкция «или» · Охота или сон</option>
+<option value="Не каждый дракон летает.">5. «Не каждый» · Драконы</option>
+<option value="Ни один дракон не летает.">6. «Ни один» · Драконы</option>
+<option value="Каждый капитан знает каждого матроса.">7. Два квантора «каждый» · Капитан и матросы</option>
+<option value="Каждый астроном наблюдает хотя бы одну звезду.">8. Для каждого астронома найдётся звезда</option>
+<option value="Существует звезда, которую наблюдает каждый астроном.">9. Общая звезда для всех астрономов</option>
+<option value="Не каждый художник написал хотя бы одну картину.">10. «Не каждый» и «хотя бы одна» · Художники</option>
+</select>
+</label>
+<button id="submit" class="main" disabled>Перевести →</button></div>
+</section></form>
+<div id="error" role="alert"></div>
+<div id="output" hidden>
+<section class="result" aria-live="polite">
+<div id="restored"><div class="row"><h2>Формула</h2><button id="copy">Копировать</button></div><div class="formula" id="formula"></div></div>
+<p id="warning" hidden></p>
+<div class="raw"><small>Исходный ответ модели</small><pre id="raw"></pre></div>
+</section>
+<section>
+<div class="row"><h2>Разбор Natasha</h2><small id="parse"></small></div>
+<div class="scroll"><table><thead><tr><th>№</th><th>Слово</th><th>Лемма</th><th>Часть речи</th><th>Падеж</th><th>Связь</th><th>Главное слово</th></tr></thead><tbody id="tokens"></tbody></table></div>
+</section>
+<details><summary>Вход модели и обозначения</summary><pre id="input"></pre><div id="symbols"></div></details>
+</div>
+</main>
+<script>
+const el=id=>document.getElementById(id), txt=el('sentence'), submit=el('submit');
+const parts={ADJ:'Прилагательное',VERB:'Глагол',PROPN:'Имя собственное',NOUN:'Существительное',PRON:'Местоимение',DET:'Определитель',ADP:'Предлог',ADV:'Наречие',PART:'Частица',CCONJ:'Союз',SCONJ:'Союз',NUM:'Числительное',AUX:'Вспом. глагол',X:'Неизвестно'};
+const cases={Nom:'Им.',Gen:'Род.',Dat:'Дат.',Acc:'Вин.',Ins:'Тв.',Loc:'Предл.'};
+const rels={nsubj:'Подлежащее',obj:'Дополнение',root:'Корень',det:'Определение',amod:'Определение',advmod:'Обстоятельство',conj:'Однородный член',cc:'Союз',case:'Предлог',acl:'Определение',obl:'Косвенное дополнение','nsubj:pass':'Подлежащее (пассив)'};
+let ready=false, busy=false, version=0, formula='';
+function reset(){version++;el('error').textContent='';el('output').hidden=true}
+const examples=el('examples');
+examples.selectedIndex=1;
+txt.value=examples.value;
+txt.oninput=()=>{reset();examples.value=''};
+examples.onchange=()=>{reset();txt.value=examples.value};
+async function init(){
+ try{
+  const state=await (await fetch('/status')).json();
+  if(state.error){el('error').textContent=state.error;el('status').textContent='Ошибка загрузки';return}
+  if(!state.ready){setTimeout(init,850);return}
+  ready=true;submit.disabled=false;el('status').className='ready';el('status').textContent='Модель D готова · '+(state.device==='cuda'?'GPU':'CPU');
+ }catch{el('status').textContent='Нет связи с моделью';setTimeout(init,2500)}
+}
+function show(data){
+ el('output').hidden=false;
+ el('raw').textContent=data.raw || 'Модель вернула пустую строку.';
+ el('warning').hidden=!data.warning;el('warning').textContent=data.warning||'';
+ el('restored').hidden=!data.formula;formula=data.formula||'';
+ el('formula').replaceChildren();el('copy').textContent='Копировать';
+ for(const part of formula.split(/(_[12])(?=\()/g)){
+  if(/^_[12]$/.test(part)){const sub=document.createElement('sub');sub.textContent=part.slice(1);el('formula').append(sub)}
+  else el('formula').append(part);
+ }
+ el('parse').textContent=data.status==='syntax'?'Морфология и синтаксис':'Только морфология · дерево недоступно';
+ el('tokens').replaceChildren();
+ data.tokens.forEach((t,i)=>{
+  const row=el('tokens').insertRow();
+  const head=t.head?t.head+' · '+data.tokens[t.head-1].word:null;
+  for (const cell of [i+1,t.word,t.lemma,parts[t.pos]||t.pos,cases[t.case]||t.case,rels[t.rel]||t.rel,head])row.insertCell().textContent=cell||'—';
+ });
+ el('input').textContent=data.input;el('symbols').replaceChildren();
+ for(const [code,name] of Object.entries(data.symbols)){
+  const tag=document.createElement('span');tag.textContent=code+' · '+name;el('symbols').append(tag);
+ }
+}
+el('copy').onclick=async()=>{try{await navigator.clipboard.writeText(formula);el('copy').textContent='Скопировано'}catch{el('copy').textContent='Выделите текст вручную'}};
+txt.onkeydown=ev=>{if(ev.key==='Enter'&&!ev.shiftKey&&!ev.isComposing){ev.preventDefault();el('form').requestSubmit()}};
+el('form').onsubmit=async ev=>{
+ ev.preventDefault();if(!ready||busy)return;
+ reset();const token=version;busy=true;submit.disabled=true;submit.textContent='Перевожу…';
+ try{
+  const resp=await fetch('/translate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:txt.value})});
+  const data=await resp.json();if(version!==token)return;
+  if(!resp.ok){el('error').textContent=data.error||'Не удалось перевести.';return}
+  show(data);
+ }catch{if(version===token)el('error').textContent='Нет ответа. Проверьте окно запуска переводчика.'}
+ finally{busy=false;submit.disabled=false;submit.textContent='Перевести →'}
+};
+init();
+</script></body></html>

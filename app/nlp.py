@@ -1,33 +1,12 @@
-"""Разбор предложения и локальный кэш."""
+"""Разбор русского текста Natasha: без чтения формул и смысловых меток."""
 
+from collections import defaultdict
 from copy import deepcopy
-import hashlib
-from importlib import metadata
-import json
-from pathlib import Path
 import re
-
-PARAMETERS = {"schema_version": 1, "normalization": "none", "segment": "razdel_default",
-              "pipeline": ["segment", "morph", "lemma", "syntax"], "attempts_max": 2,
-              "graph_policy": "one_root_and_acyclic_or_missing",
-              "missing_marker": "<SYNTAX_UNAVAILABLE>"}
 
 
 TOKEN_FIELDS = {"id", "start", "stop", "text", "lemma", "pos", "feats", "head_id", "rel"}
-
-
 POS_TAGS = set("ADJ ADP ADV AUX CCONJ DET INTJ NOUN NUM PART PRON PROPN PUNCT SCONJ SYM VERB X".split())
-
-
-def _json(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-
-
-def cache_id(text, identity, parameters=None):
-    if not isinstance(text, str) or not text.strip():
-        raise ValueError("Для разбора требуется непустой текст")
-    return hashlib.sha256(_json({"text": text, "identity": identity,
-                                "parameters": PARAMETERS if parameters is None else parameters}).encode("utf-8")).hexdigest()
 
 
 def validate_parse(record):
@@ -38,10 +17,6 @@ def validate_parse(record):
 
     text, tokens, sentences = record["text"], record["tokens"], record["sentences"]
     require(isinstance(text, str) and bool(text.strip()), "Пустой исходный текст")
-    if record["status"] == "missing":
-        require(tokens == [] and sentences == [] and record["missing_marker"] == PARAMETERS["missing_marker"], "Неверная запись отсутствующего разбора")
-        require(record["attempts"] == 2 and bool(record["error"]["type"]), "Не зафиксированы попытки и сбой")
-        return
     require(record["status"] == "ok" and bool(tokens) and bool(sentences), "Нет слов или предложений")
     require(len({t["id"] for t in tokens}) == len(tokens), "Повторяются номера слов")
     previous = 0
@@ -86,13 +61,7 @@ def validate_parse(record):
 
 class NatashaAnalyzer:
     def __init__(self):
-        # Импорты остаются здесь: обычные CPU-тесты работают без Natasha.
         from natasha import Segmenter, NewsEmbedding, NewsMorphTagger, NewsSyntaxParser, MorphVocab
-        from natasha.data import NEWS_EMBEDDING, NEWS_MORPH, NEWS_SYNTAX
-        dependencies = ("natasha", "razdel", "slovnet", "navec", "pymorphy2", "pymorphy2-dicts-ru", "numpy")
-        self.identity = {"implementation": "ru-natasha-v2", "packages": {name: metadata.version(name) for name in dependencies},
-                         "models_sha256": {Path(p).name: hashlib.sha256(Path(p).read_bytes()).hexdigest()
-                                           for p in (NEWS_EMBEDDING, NEWS_MORPH, NEWS_SYNTAX)}}
         self.segmenter = Segmenter()
         embedding = NewsEmbedding()
         self.morph = NewsMorphTagger(embedding)
@@ -111,48 +80,61 @@ class NatashaAnalyzer:
                 "sentences": [{"id": i, "start": sent.start, "stop": sent.stop, "token_ids": [t.id for t in sent.tokens]}
                               for i, sent in enumerate(doc.sents, 1)]}
 
-
-class CachedParser:
-    def __init__(self, analyzer, directory):
-        self.analyzer, self.directory = analyzer, Path(directory)
-        self.directory.mkdir(parents=True, exist_ok=True)
-        self.hits, self.computed = 0, 0
-
-    def parse_record(self, row):
-        return self.parse_text(row["text"])
-
     def parse_text(self, text):
-        identity = self.analyzer.identity
-        identifier = cache_id(text, identity)
-        path = self.directory / (identifier + ".json")
-        if path.exists():
-            record = json.loads(path.read_text(encoding="utf-8"))
-            if record.get("cache_id") != identifier or record.get("text") != text or record.get("identity") != identity or record.get("parameters") != PARAMETERS:
-                raise ValueError("Сохранённый разбор не соответствует тексту или версии анализатора")
-            validate_parse(record)
-            self.hits += 1
-            return record
-        record = {"schema_version": 1, "cache_id": identifier, "text": text,
-                  "identity": deepcopy(identity), "parameters": deepcopy(PARAMETERS)}
+        """При ошибке дерева повторяем разбор и сохраняем доступную морфологию."""
         for attempt in (1, 2):
             body = None
             try:
-                body = self.analyzer.analyze(text)
-                candidate = dict(record, status="ok", tokens=body["tokens"], sentences=body["sentences"], attempts=attempt)
-                validate_parse(candidate)
-                record = candidate
-                break
-            except Exception as exc:
+                body = self.analyze(text)
+                record = dict(body, text=text, status="ok", attempts=attempt)
+                validate_parse(record)
+                return record
+            except Exception:
                 if attempt == 2:
-                    record.update(status="missing", tokens=[], sentences=[], attempts=2,
-                                  missing_marker=PARAMETERS["missing_marker"],
-                                  error={"type": type(exc).__name__, "message": str(exc)[:300],
-                                         "stage": "structure_validation" if body is not None else "analyzer"})
-                    if body is not None:
-                        record["raw_analysis"] = {key: deepcopy(body[key]) for key in ("tokens", "sentences") if key in body}
-                    validate_parse(record)
-        temporary = path.with_suffix(".json.tmp")
-        temporary.write_text(_json(record) + "\n", encoding="utf-8")
-        temporary.replace(path)
-        self.computed += 1
-        return record
+                    if not body or not body.get("tokens"):
+                        raise ValueError("Не удалось разобрать фразу. Введите одно предложение.")
+                    return {"text": text, "status": "missing", "raw_analysis": body}
+
+
+def _role(word, children, syntax, siblings=()):
+    """Гипотеза для одного слова. У глагола может быть несколько арностей."""
+    pos = word["pos"]
+    if pos == "PROPN":
+        return ["a", "C"]
+    if pos == "ADV":
+        return ["P"]
+    if pos == "X":
+        return ["UNK", "C"]
+    if pos == "NOUN":
+        # «Теорема Ферма» может потребовать второй аргумент. Выбор
+        # остаётся за моделью, обычные определения используют один объект.
+        dependent = any(c["rel"] in {"nmod", "appos"} or c["lemma"] == "чей" for c in children)
+        # «Деталь из партии» иногда разбирается с привязкой обоих
+        # существительных к глаголу вместо зависимости между ними.
+        indirect = syntax and word["rel"] == "obj" and any(c["rel"] == "obl" for c in siblings)
+        return ["C", "R2"] if dependent or indirect or not syntax else ["C"]
+    if pos == "ADJ":
+        return ["P"]
+    if pos != "VERB":
+        return [] if pos in {"PUNCT", "ADP", "PART", "CCONJ", "SCONJ", "DET", "AUX", "NUM"} else ["UNK"]
+    return ["P", "R2"]
+
+
+def from_analysis(text, record):
+    if record["text"] != text:
+        raise ValueError("Разбор относится к другому предложению")
+    syntax = record["status"] == "ok"
+    source = record if syntax else record.get("raw_analysis", {})
+    words = source.get("tokens", [])
+    children = defaultdict(list)
+    if syntax:
+        for word in words:
+            children[word["head_id"]].append(word)
+    tokens = []
+    for word in words:
+        token = {key: word[key] for key in ("id", "text", "lemma", "pos", "feats", "start", "stop")}
+        if syntax:
+            token.update(head_id=word["head_id"], rel=word["rel"])
+        token["candidates"] = _role(word, children[word["id"]], syntax, children.get(word.get("head_id"), ()))
+        tokens.append(token)
+    return {"text": text, "mode": "syntax" if syntax else "morph" if tokens else "text", "tokens": tokens}

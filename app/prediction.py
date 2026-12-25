@@ -19,7 +19,7 @@ def decode_generated(ids, tokenizer, decoder_start_id):
     return tokenizer.decode(ids, skip_special_tokens=False)
 
 
-def generate_responses(model, tokenizer, inputs, batch_size=4, *, constraints=None):
+def generate_responses(model, tokenizer, inputs, batch_size=4, *, max_new_tokens, constraints=None):
     import torch
     if any(set(row) != {"id", "input_ids"} for row in inputs):
         raise ValueError("Генератор не принимает цели, метки или дерево происхождения")
@@ -38,7 +38,7 @@ def generate_responses(model, tokenizer, inputs, batch_size=4, *, constraints=No
             prefix_fn = None
             if constraints is not None:
                 prefix_fn = lambda batch_id, ids: constraints[subset[batch_id]["id"]].allowed(ids.tolist())
-            outputs = generation_call(model, batch, 128, prefix_allowed_tokens_fn=prefix_fn)
+            outputs = generation_call(model, batch, max_new_tokens, prefix_allowed_tokens_fn=prefix_fn)
             for row, output in zip(subset, outputs):
                 ids = output.cpu().tolist()
                 results.append({"id": row["id"], "token_ids": ids,
